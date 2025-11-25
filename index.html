@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebSocket чат</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+      display: flex;
+      justify-content: center;
+      padding-top: 30px;
+    }
+    .chat {
+      width: 500px;
+      background: #ffffff;
+      border: 1px solid #d0d0d0;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .chat-header {
+      padding: 10px;
+      border-bottom: 1px solid #e0e0e0;
+      display: flex;
+      gap: 10px;
+    }
+    .chat-header input {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid #c0c0c0;
+      border-radius: 4px;
+    }
+    .chat-header button {
+      padding: 6px 10px;
+      border: 1px solid #5c8ed8;
+      background: #6fa3ff;
+      color: #fff;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .chat-header button:nth-child(3) {
+      background: #9cb8ff;
+    }
+    .messages {
+      height: 300px;
+      padding: 10px;
+      overflow-y: auto;
+      background: #f9fbff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .msg {
+      display: inline-block;
+      max-width: 80%;
+      padding: 6px 10px;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    .msg-client {
+      align-self: flex-end;
+      background: #e0f1ff;
+    }
+    .msg-server {
+      align-self: flex-start;
+      background: #ffffff;
+      border: 1px solid #d0e0ff;
+    }
+    .msg a {
+      color: #1b5ccf;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat">
+    <div class="chat-header">
+      <input id="messageInput" type="text" placeholder="Здесь вводится текст сообщения" />
+      <button id="sendBtn">Отправить</button>
+      <button id="geoBtn">Гео-локация</button>
+    </div>
+    <div id="messages" class="messages"></div>
+  </div>
+
+  <script>
+    const wsUrl = "wss://echo-ws-service.herokuapp.com";
+    const ws = new WebSocket(wsUrl);
+
+    const input = document.getElementById("messageInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const geoBtn = document.getElementById("geoBtn");
+    const messages = document.getElementById("messages");
+
+    // флаг — следующее сообщение от сервера нужно пропустить (используется для гео)
+    let skipNextServerMessage = false;
+
+    function addMessage(text, type = "client", isHtml = false) {
+      const div = document.createElement("div");
+      div.classList.add("msg", type === "client" ? "msg-client" : "msg-server");
+
+      if (isHtml) {
+        div.innerHTML = text;
+      } else {
+        div.textContent = text;
+      }
+
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    ws.onopen = () => {
+      console.log("WebSocket connected");
+    };
+
+    ws.onmessage = (event) => {
+      if (skipNextServerMessage) {
+        // пропускаем один ответ сервера после гео-локации
+        skipNextServerMessage = false;
+        return;
+      }
+      addMessage(event.data, "server");
+    };
+
+    ws.onerror = (event) => {
+      console.error("WebSocket error:", event);
+    };
+
+    sendBtn.addEventListener("click", () => {
+      const text = input.value.trim();
+      if (!text) return;
+
+      addMessage(text, "client");
+      ws.send(text);
+      input.value = "";
+      input.focus();
+    });
+
+    geoBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        addMessage("Гео-локация не поддерживается вашим браузером", "client");
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          const link = `https://www.openstreetmap.org/#map=18/${latitude}/${longitude}`;
+
+          // показываем в чате ссылку
+          addMessage(`<a href="${link}" target="_blank">Гео-локация</a>`, "client", true);
+
+          // отправляем данные на эхо-сервер, но его ответ не выводим
+          skipNextServerMessage = true;
+          ws.send(`My location: ${latitude}, ${longitude}`);
+        },
+        () => {
+          addMessage("Не удалось получить гео-локацию", "client");
+        }
+      );
+    });
+
+    // по Enter тоже отправляем сообщение
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        sendBtn.click();
+      }
+    });
+  </script>
+</body>
+</html>
